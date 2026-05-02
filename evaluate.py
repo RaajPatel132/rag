@@ -13,6 +13,7 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from ragas.llms import LangchainLLMWrapper
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from src.retriever import load_retriever
+from src.prompts import build_messages
 from dotenv import load_dotenv
 import numpy as np
 
@@ -50,34 +51,32 @@ def run_evaluation():
     contexts = []
     
     
-    # Import pipeline
-    from src.pipeline import build_pipeline
     from langchain_google_genai import ChatGoogleGenerativeAI
-    from langchain_core.messages import HumanMessage, SystemMessage
-    
+
     llm = ChatGoogleGenerativeAI(
         model="gemini-2.5-flash",
         google_api_key=os.getenv("GOOGLE_API_KEY")
     )
-    
+
     for item in TEST_DATA:
         question = item['question']
         print(f"Processing: {question[:50]}...")
-        
+
         chunks = retriever.retrieve(question, top_k=5)
         context_texts = [c['text'] for c in chunks]
-        
-        context = "\n\n".join([
+
+        context = "\n\n".join(
             f"[Source {i+1}]: {chunk}"
             for i, chunk in enumerate(context_texts)
-        ])
-        
-        messages = [
-            SystemMessage(content="""You are a research assistant. 
-            Answer ONLY based on the provided context."""),
-            HumanMessage(content=f"Context:\n{context}\n\nQuestion: {question}")
-        ]
-        
+        )
+
+        messages = build_messages(
+            "rag_pipeline.yaml",
+            "evaluation",
+            context=context,
+            query=question,
+        )
+
         response = llm.invoke(messages)
         
         if isinstance(response.content, list):

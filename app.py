@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from src.retriever import load_retriever
 from src.pipeline import build_pipeline
+from src.prompts import build_messages
 
 load_dotenv()
 
@@ -47,52 +48,47 @@ async def ask_stream(request: QueryRequest):
     
     async def generate():
         try:
-            # First retrieve chunks
             chunks = retriever.retrieve(request.question, top_k=5)
-            
-            # Build context
-            context = "\n\n".join([
+
+            context = "\n\n".join(
                 f"[Source {i+1}]: {chunk['text']}"
                 for i, chunk in enumerate(chunks)
-            ])
-            
+            )
+
             from langchain_google_genai import ChatGoogleGenerativeAI
-            from langchain_core.messages import HumanMessage, SystemMessage
-            
+
             streaming_llm = ChatGoogleGenerativeAI(
-                model="gemini-flash-latest",
+                model="gemini-2.5-flash",
                 google_api_key=os.getenv("GOOGLE_API_KEY"),
                 streaming=True
             )
-            
-            messages = [
-                SystemMessage(content="""You are a research assistant. 
-                Answer ONLY based on the provided context. 
-                Never make up information."""),
-                HumanMessage(content=f"""Context:
-{context}
 
-Question: {request.question}""")
-            ]
-            
-            # Stream tokens
-            async for chunk in streaming_llm.astream(messages):
-                if chunk.content:
-                    # Handle list or string content
-                    if isinstance(chunk.content, list):
-                        for block in chunk.content:
-                            if isinstance(block, dict) and 'text' in block:
+            messages = build_messages(
+                "rag_pipeline.yaml",
+                "streaming",
+                context=context,
+                query=request.question,
+            )
+
+            async for token in streaming_llm.astream(messages):
+                if token.content:
+                    if isinstance(token.content, list):
+                        for block in token.content:
+                            if isinstance(block, dict) and "text" in block:
                                 yield f"data: {block['text']}\n\n"
                     else:
-                        yield f"data: {chunk.content}\n\n"
-            
-            # Send citations at end
+                        yield f"data: {token.content}\n\n"
+
             yield "data: \n\nSOURCES:\n\n"
             for i, chunk in enumerate(chunks):
-                yield f"data: [{i+1}] {chunk['text'][:100]}...\n\n"
-            
+                meta = chunk.get("metadata", {})
+                title = meta.get("title", "Unknown source")
+                url = meta.get("url", "")
+                label = f"[{i+1}] {title}" + (f" ({url})" if url else "")
+                yield f"data: {label}\n\n"
+
             yield "data: [DONE]\n\n"
-            
+
         except Exception as e:
             yield f"data: ERROR: {str(e)}\n\n"
             yield "data: [DONE]\n\n"
