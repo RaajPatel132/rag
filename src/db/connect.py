@@ -1,7 +1,10 @@
 from psycopg2 import pool
 from pgvector.psycopg2 import register_vector
 from contextlib import contextmanager
+from dotenv import load_dotenv
 
+import os
+load_dotenv()
 # Global connection pool for managing PostgreSQL database connections
 _pool: pool.SimpleConnectionPool | None = None
 
@@ -10,10 +13,11 @@ def init_pool(minconn: int = 1, maxconn: int = 10) -> None:
     global _pool
     _pool = pool.SimpleConnectionPool(
         minconn, maxconn,
-        dbname="rag_db",
-        user="rajpatel",
-        password="dbpass",
-        host="localhost",
+        dbname=os.getenv("DB_NAME"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"),
+        host=os.getenv("DB_HOST"),
+        port=os.getenv("DB_PORT"),
     )
 
 @contextmanager
@@ -60,6 +64,25 @@ def init_db() -> None:
             );
         """)
         cur.execute("""
+            CREATE TABLE IF NOT EXISTS chats (
+                id                       SERIAL PRIMARY KEY,
+                title                    VARCHAR(255),
+                created_at               TIMESTAMPTZ DEFAULT NOW(),
+                summary                  TEXT,
+                summary_until_message_id INTEGER
+            );
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id          SERIAL PRIMARY KEY,
+                chat_id     INTEGER REFERENCES chats(id) ON DELETE CASCADE,
+                role        VARCHAR(50),
+                content     TEXT,
+                token_count INTEGER,
+                extra_info  JSONB
+            );
+        """)
+        cur.execute("""
             CREATE INDEX IF NOT EXISTS idx_documents_fts ON documents USING GIN (content_tsv);
         """)
 
@@ -67,3 +90,12 @@ def close_pool() -> None:
     """Close all connections in the pool."""
     if _pool:
         _pool.closeall()
+
+def check_db_connection() -> bool:
+    """Check if a connection to the database can be established."""
+    try:
+        with get_conn():
+            return True
+    except Exception as e:
+        print(f"Database connection error: {e}")
+        return False
