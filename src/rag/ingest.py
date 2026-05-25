@@ -4,7 +4,7 @@ from langchain_openai import OpenAIEmbeddings
 from dotenv import load_dotenv
 
 from src.db.model import Document
-from src.db.crud import insert_document
+from src.db.crud import insert_document, insert_document_chunk
 
 def chunk_document(document: str, chunk_size: int = 400, overlap: int = 80) -> list[str]:
     """Split a document into chunks of specified size with optional overlap."""
@@ -28,4 +28,5 @@ def ingest_document(document: str, document_id: str, document_name: str) -> None
             document_name=document_name,
             page_number=page_number
         )
-        insert_document(doc)
+        insert_document_chunk(doc)
+    insert_document(document, document_id, document_name)

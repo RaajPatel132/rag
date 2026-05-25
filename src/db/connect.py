@@ -53,6 +53,14 @@ def init_db() -> None:
     """Create the documents table with pgvector embedding column if it doesn't exist."""
     with get_cursor() as cur:
         cur.execute("""
+            CREATE TABLE IF NOT EXISTS pdf_documents (
+                content       TEXT,
+                document_id   VARCHAR(255) PRIMARY KEY,
+                document_name VARCHAR(255)
+            );
+        """)
+
+        cur.execute("""
             CREATE TABLE IF NOT EXISTS documents (
                 id            SERIAL PRIMARY KEY,
                 content       TEXT,
@@ -82,8 +90,32 @@ def init_db() -> None:
                 extra_info  JSONB
             );
         """)
+        # Idempotent migrations for tables that predate later columns.
         cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_documents_fts ON documents USING GIN (content_tsv);
+            ALTER TABLE documents
+                ADD COLUMN IF NOT EXISTS document_id   VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS document_name VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS page_number   INTEGER,
+                ADD COLUMN IF NOT EXISTS content_tsv   tsvector
+                    GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;
+        """)
+        cur.execute("""
+            ALTER TABLE chats
+                ADD COLUMN IF NOT EXISTS summary TEXT,
+                ADD COLUMN IF NOT EXISTS summary_until_message_id INTEGER;
+        """)
+        cur.execute("""
+            ALTER TABLE chat_messages
+                ADD COLUMN IF NOT EXISTS token_count INTEGER,
+                ADD COLUMN IF NOT EXISTS extra_info  JSONB;
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_documents_fts
+                ON documents USING GIN (content_tsv);
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_documents_doc_id
+                ON documents (document_id);
         """)
 
 def close_pool() -> None:
